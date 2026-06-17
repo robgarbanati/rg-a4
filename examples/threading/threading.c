@@ -2,6 +2,8 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
+#include <errno.h>
 
 // Optional: use these functions to add debug or error prints to your application
 #define DEBUG_LOG(msg,...)
@@ -11,15 +13,27 @@
 void* threadfunc(void* thread_param)
 {
     struct thread_data *td = (struct thread_data *)thread_param;
+    int rc;
 
-    // TODO: wait, obtain mutex, wait, release mutex as described by thread_data structure
-    // hint: use a cast like the one below to obtain thread arguments from your parameter
-    //struct thread_data* thread_func_args = (struct thread_data *) thread_param;
+    td->thread_complete_success = false;
 
-    usleep(td->wait_to_obtain_ms*1000);
-    pthread_mutex_lock(td->mutex);
-    usleep(td->wait_to_release_ms*1000);
-    pthread_mutex_unlock(td->mutex);
+    usleep(td->wait_to_obtain_ms * 1000);
+
+    rc = pthread_mutex_lock(td->mutex);
+    if (rc != 0) {
+        ERROR_LOG("pthread_mutex_lock: %s", strerror(rc));
+        return thread_param;
+    }
+
+    usleep(td->wait_to_release_ms * 1000);
+
+    rc = pthread_mutex_unlock(td->mutex);
+    if (rc != 0) {
+        ERROR_LOG("pthread_mutex_unlock: %s", strerror(rc));
+        return thread_param;
+    }
+
+    td->thread_complete_success = true;
     return thread_param;
 }
 
@@ -35,15 +49,23 @@ bool start_thread_obtaining_mutex(pthread_t *thread, pthread_mutex_t *mutex, int
      * See implementation details in threading.h file comment block
      */
     struct thread_data *td = malloc(sizeof(struct thread_data));
+    if (td == NULL) {
+        ERROR_LOG("malloc: %s", strerror(errno));
+        return false;
+    }
+
+    td->mutex = mutex;
     td->wait_to_obtain_ms = wait_to_obtain_ms;
     td->wait_to_release_ms = wait_to_release_ms;
-    int err;
-    if(0 != (err = pthread_create(thread, NULL, threadfunc, td))) {
-        goto error;
+    td->thread_complete_success = false;
+
+    int rc = pthread_create(thread, NULL, threadfunc, td);
+    if (rc != 0) {
+        ERROR_LOG("pthread_create: %s", strerror(rc));
+        free(td);
+        return false;
     }
 
     return true;
-error:
-    return false;
 }
 
